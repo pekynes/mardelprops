@@ -6,7 +6,10 @@ const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 export default async (req) => {
-  const id = new URL(req.url).searchParams.get("id") || "";
+  const u = new URL(req.url);
+  // Llega por dos caminos posibles: como /p/<id> (ruta propia de la función)
+  // o como /.netlify/functions/og?id=<id> (si algo la invoca por _redirects).
+  const id = u.searchParams.get("id") || u.pathname.split("/").filter(Boolean).pop() || "";
   let titulo = "MardelProps · Alquileres directos en Mar del Plata";
   let desc = "Alquileres temporarios y anuales directo con el dueño, sin comisión.";
   let img = "";
