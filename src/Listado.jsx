@@ -21,6 +21,21 @@ export default function Listado({ tipo }) {
   const esTemporario = tipo === "temporario";
 
   useEffect(() => {
+    document.title = esTemporario
+      ? "Alquiler temporario en Mar del Plata · MardelProps"
+      : "Alquiler permanente en Mar del Plata · MardelProps";
+    const meta = document.querySelector('meta[name="description"]');
+    if (meta) {
+      meta.setAttribute(
+        "content",
+        esTemporario
+          ? "Departamentos y casas de alquiler temporario en Mar del Plata, directo con el dueño y sin comisión."
+          : "Alquileres permanentes en Mar del Plata, directo con el dueño y sin comisión de inmobiliaria."
+      );
+    }
+  }, [esTemporario]);
+
+  useEffect(() => {
     const cargar = async () => {
       setCargando(true);
       try {
