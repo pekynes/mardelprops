@@ -9,29 +9,45 @@ import {
   updateDoc,
   deleteDoc,
 } from "firebase/firestore";
-import { db } from "./firebase";
+import { ref, listAll, deleteObject } from "firebase/storage";
+import { db, storage } from "./firebase";
 
 const ADMIN_EMAIL = "lautarodearteaga@hotmail.com";
 
+// Borra el documento de Firestore y, si puede, las fotos en Storage.
+// Si el borrado de fotos falla (por ejemplo por permisos), igual borra el aviso.
+async function borrarPropiedad(id) {
+  try {
+    const carpeta = ref(storage, `propiedades/${id}`);
+    const { items } = await listAll(carpeta);
+    await Promise.all(items.map((item) => deleteObject(item)));
+  } catch (err) {
+    console.error("No se pudieron borrar todas las fotos:", err);
+  }
+  await deleteDoc(doc(db, "propiedades", id));
+}
+
 export default function AdminPanel({ usuario }) {
   const [pendientes, setPendientes] = useState([]);
+  const [publicadas, setPublicadas] = useState([]);
   const [cargando, setCargando] = useState(true);
+  const [borrandoId, setBorrandoId] = useState(null);
 
   const esAdmin = usuario?.email === ADMIN_EMAIL;
 
-  const cargarPendientes = async () => {
+  const cargarTodo = async () => {
     setCargando(true);
-    const q = query(
-      collection(db, "propiedades"),
-      where("estado", "==", "pendiente")
-    );
-    const snap = await getDocs(q);
-    setPendientes(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    const [snapPendientes, snapPublicadas] = await Promise.all([
+      getDocs(query(collection(db, "propiedades"), where("estado", "==", "pendiente"))),
+      getDocs(query(collection(db, "propiedades"), where("estado", "==", "revisado"))),
+    ]);
+    setPendientes(snapPendientes.docs.map((d) => ({ id: d.id, ...d.data() })));
+    setPublicadas(snapPublicadas.docs.map((d) => ({ id: d.id, ...d.data() })));
     setCargando(false);
   };
 
   useEffect(() => {
-    if (esAdmin) cargarPendientes();
+    if (esAdmin) cargarTodo();
   }, [esAdmin]);
 
   const aprobar = async (id) => {
@@ -39,13 +55,36 @@ export default function AdminPanel({ usuario }) {
       estado: "revisado",
       revisado_nota: "Contacto verificado por WhatsApp",
     });
-    setPendientes((prev) => prev.filter((p) => p.id !== id));
+    setPendientes((prev) => {
+      const item = prev.find((p) => p.id === id);
+      if (item) setPublicadas((pub) => [{ ...item, estado: "revisado" }, ...pub]);
+      return prev.filter((p) => p.id !== id);
+    });
   };
 
   const rechazar = async (id) => {
-    if (!confirm("¿Rechazar y borrar esta publicación?")) return;
-    await deleteDoc(doc(db, "propiedades", id));
-    setPendientes((prev) => prev.filter((p) => p.id !== id));
+    if (!confirm("¿Rechazar y borrar esta publicación? También se borran sus fotos.")) return;
+    setBorrandoId(id);
+    try {
+      await borrarPropiedad(id);
+      setPendientes((prev) => prev.filter((p) => p.id !== id));
+    } finally {
+      setBorrandoId(null);
+    }
+  };
+
+  const eliminarPublicada = async (id) => {
+    if (!confirm("¿Eliminar esta publicación del sitio? También se borran sus fotos. No se puede deshacer.")) return;
+    setBorrandoId(id);
+    try {
+      await borrarPropiedad(id);
+      setPublicadas((prev) => prev.filter((p) => p.id !== id));
+    } catch (err) {
+      console.error(err);
+      alert("No se pudo eliminar. Probá de nuevo.");
+    } finally {
+      setBorrandoId(null);
+    }
   };
 
   if (usuario === undefined) {
@@ -88,9 +127,7 @@ export default function AdminPanel({ usuario }) {
       </header>
 
       <div className="px-6 md:px-12 py-10 md:py-14">
-        <h1 className="font-display text-3xl mb-2">
-          Publicaciones pendientes
-        </h1>
+        <h1 className="font-display text-3xl mb-2">Publicaciones pendientes</h1>
         <p className="text-atlantico/70 mb-8">
           {pendientes.length} publicación(es) esperando revisión.
         </p>
@@ -109,11 +146,7 @@ export default function AdminPanel({ usuario }) {
             >
               <div className="w-full sm:w-40 aspect-[4/3] rounded-xl overflow-hidden bg-piedra/10 shrink-0">
                 {p.fotos?.[0] ? (
-                  <img
-                    src={p.fotos[0]}
-                    alt={p.titulo}
-                    className="w-full h-full object-cover"
-                  />
+                  <img src={p.fotos[0]} alt={p.titulo} className="w-full h-full object-cover" />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-piedra/50 text-xs">
                     Sin foto
@@ -126,9 +159,7 @@ export default function AdminPanel({ usuario }) {
                   {p.tipo} · {p.zona}
                 </p>
                 <h3 className="font-display text-xl mb-1">{p.titulo}</h3>
-                <p className="text-sm text-atlantico/70 mb-2 line-clamp-2">
-                  {p.descripcion}
-                </p>
+                <p className="text-sm text-atlantico/70 mb-2 line-clamp-2">{p.descripcion}</p>
                 <p className="text-sm">
                   <span className="font-medium">
                     {p.moneda} {p.precio?.toLocaleString("es-AR")}
@@ -146,9 +177,70 @@ export default function AdminPanel({ usuario }) {
                 </button>
                 <button
                   onClick={() => rechazar(p.id)}
-                  className="flex-1 sm:flex-none border border-ladrillo text-ladrillo text-sm font-medium px-4 py-2 rounded-lg hover:bg-ladrillo/10"
+                  disabled={borrandoId === p.id}
+                  className="flex-1 sm:flex-none border border-ladrillo text-ladrillo text-sm font-medium px-4 py-2 rounded-lg hover:bg-ladrillo/10 disabled:opacity-50"
                 >
-                  Rechazar
+                  {borrandoId === p.id ? "Borrando..." : "Rechazar"}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <h2 className="font-display text-2xl mt-14 mb-2">Publicaciones activas</h2>
+        <p className="text-atlantico/70 mb-8">
+          {publicadas.length} publicación(es) visible(s) en el sitio.
+        </p>
+
+        {!cargando && publicadas.length === 0 && (
+          <p className="text-atlantico/60">Todavía no hay publicaciones activas.</p>
+        )}
+
+        <div className="flex flex-col gap-4">
+          {publicadas.map((p) => (
+            <div
+              key={p.id}
+              className="flex flex-col sm:flex-row gap-4 border border-piedra/20 rounded-2xl p-4 bg-white"
+            >
+              <div className="w-full sm:w-40 aspect-[4/3] rounded-xl overflow-hidden bg-piedra/10 shrink-0">
+                {p.fotos?.[0] ? (
+                  <img src={p.fotos[0]} alt={p.titulo} className="w-full h-full object-cover" />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-piedra/50 text-xs">
+                    Sin foto
+                  </div>
+                )}
+              </div>
+
+              <div className="flex-1">
+                <p className="text-xs text-piedra uppercase tracking-wide">
+                  {p.tipo} · {p.zona}
+                </p>
+                <h3 className="font-display text-xl mb-1">{p.titulo}</h3>
+                <p className="text-sm">
+                  <span className="font-medium">
+                    {p.moneda} {p.precio?.toLocaleString("es-AR")}
+                  </span>{" "}
+                  · Contacto: {p.contacto_nombre} ({p.contacto_whatsapp})
+                </p>
+                <p className="text-xs text-piedra mt-1">
+                  {p.vistas ?? 0} vistas · {p.clics_whatsapp ?? 0} clics a WhatsApp
+                </p>
+                <Link
+                  to={`/propiedad/${p.id}`}
+                  className="text-xs text-ladrillo underline mt-1 inline-block"
+                >
+                  Ver publicación
+                </Link>
+              </div>
+
+              <div className="flex sm:flex-col gap-2 shrink-0">
+                <button
+                  onClick={() => eliminarPublicada(p.id)}
+                  disabled={borrandoId === p.id}
+                  className="flex-1 sm:flex-none border border-ladrillo text-ladrillo text-sm font-medium px-4 py-2 rounded-lg hover:bg-ladrillo hover:text-espuma disabled:opacity-50"
+                >
+                  {borrandoId === p.id ? "Eliminando..." : "Eliminar"}
                 </button>
               </div>
             </div>
