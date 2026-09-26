@@ -1,0 +1,8 @@
+// Fotos: las sube quien tenga sesión (incluida la anónima). Tu código las guarda en
+// propiedades/{idDelAviso}/archivo.jpg. Comparalo con tus reglas actuales.
+match /propiedades/{propiedadId}/{archivo} {
+  allow read: if true;
+  allow write: if request.auth != null
+    && request.resource.size < 5 * 1024 * 1024
+    && request.resource.contentType.matches('image/.*');
+}

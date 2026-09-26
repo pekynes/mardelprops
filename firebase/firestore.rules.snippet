@@ -1,0 +1,38 @@
+// NO pegues esto a ciegas: no tengo tus reglas actuales. Comparalo con lo que ya tenés
+// y sumá solo lo que falte. Lo nuevo que necesita el código está marcado con [NUEVO].
+// esAdmin() = request.auth != null && request.auth.token.email == 'lautarodearteaga@hotmail.com'
+
+match /propiedades/{id} {
+
+  // Lectura pública de avisos aprobados; el dueño ve los suyos; el admin ve todo.
+  // [NUEVO] la segunda condición: "Mis publicaciones" consulta por publicado_por_uid
+  allow read: if resource.data.estado == 'revisado'
+              || (request.auth != null && resource.data.publicado_por_uid == request.auth.uid)
+              || esAdmin();
+
+  // Crear: cualquier sesión (incluida la anónima), siempre "pendiente" y a su nombre.
+  // [NUEVO] antes probablemente exigía cuenta con email; ahora entra el anónimo.
+  allow create: if request.auth != null
+    && request.resource.data.publicado_por_uid == request.auth.uid
+    && request.resource.data.estado == 'pendiente'
+    && request.resource.data.destacado == false;
+
+  // El dueño puede completar/editar su aviso (ej. agregar las fotos), pero no aprobarse solo
+  // ni cambiar de dueño ni tocar los contadores a mano.
+  allow update: if request.auth != null
+    && resource.data.publicado_por_uid == request.auth.uid
+    && request.resource.data.estado == resource.data.estado
+    && request.resource.data.publicado_por_uid == resource.data.publicado_por_uid
+    && request.resource.data.destacado == resource.data.destacado;
+
+  // [NUEVO] Contadores públicos: solo +1, solo en avisos aprobados.
+  allow update: if resource.data.estado == 'revisado'
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['vistas'])
+    && request.resource.data.vistas == resource.data.get('vistas', 0) + 1;
+  allow update: if resource.data.estado == 'revisado'
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clics_whatsapp'])
+    && request.resource.data.clics_whatsapp == resource.data.get('clics_whatsapp', 0) + 1;
+
+  // Admin: aprobar (update) y rechazar (delete)
+  allow update, delete: if esAdmin();
+}

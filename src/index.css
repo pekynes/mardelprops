@@ -1,0 +1,21 @@
+@import url('https://fonts.googleapis.com/css2?family=Petrona:ital,wght@0,400;0,500;0,600;1,500&family=Work+Sans:wght@400;500;600;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --color-atlantico: #1E3A4C;
+  --color-atlantico-deep: #152A38;
+  --color-arena: #EFEAE0;
+  --color-piedra: #5A6B75;
+  --color-ladrillo: #B5522C;
+  --color-ladrillo-deep: #9A4423;
+  --color-espuma: #FFFFFF;
+  --color-linea: #DAD3C4;
+  --font-display: "Petrona", Georgia, serif;
+  --font-body: "Work Sans", sans-serif;
+}
+
+body {
+  margin: 0;
+  font-family: 'Work Sans', sans-serif;
+  background: #EFEAE0;
+}
